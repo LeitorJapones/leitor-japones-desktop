@@ -16,7 +16,7 @@ struct Word {
 struct Sentence {
     qint64 id = 0;
     QString jp, literal, natural;
-    int number = 0;  // número fixo da frase na obra (1, 2, 3...); não muda ao reordenar
+    int number = 0;  // número visível da frase na ordem de leitura
 };
 
 // Acesso ao banco. Nomes de tabelas/colunas vêm só do nosso código (nunca do usuário).
@@ -57,7 +57,7 @@ public:
             " id INTEGER PRIMARY KEY,"
             " work_id INTEGER NOT NULL REFERENCES works(id) ON DELETE CASCADE,"
             " position INTEGER NOT NULL, number INTEGER, jp TEXT NOT NULL,"
-            " pt_literal TEXT, pt_natural TEXT)",
+            " pt_literal TEXT, pt_natural TEXT, en_literal TEXT, en_natural TEXT)",
 
             "CREATE TABLE IF NOT EXISTS grammar("
             " id INTEGER PRIMARY KEY,"
@@ -89,6 +89,13 @@ public:
             q.exec("ALTER TABLE words ADD COLUMN sentence_number INTEGER");
         if (!hasColumn("sentences", "number"))
             q.exec("ALTER TABLE sentences ADD COLUMN number INTEGER");
+        for (const QString &col : QStringList{"en_literal", "en_natural"}) {
+            if (!hasColumn("sentences", col) &&
+                !q.exec(QString("ALTER TABLE sentences ADD COLUMN %1 TEXT").arg(col))) {
+                qCritical() << q.lastError().text();
+                return false;
+            }
+        }
         // Frases antigas: numera 1, 2, 3... pela ordem atual, separadamente em cada obra
         q.exec("UPDATE sentences SET number = (SELECT COUNT(*) FROM sentences s2 "
                "WHERE s2.work_id = sentences.work_id AND (s2.position < sentences.position "
@@ -104,6 +111,17 @@ public:
             !q.exec("CREATE UNIQUE INDEX IF NOT EXISTS works_uuid ON works(uuid)")) {
             qCritical() << q.lastError().text(); return false;
         }
+        // Compacta a numeração antiga, mantendo as referências das palavras.
+        if (!db.transaction()) return false;
+        QList<qint64> works;
+        if (!q.exec("SELECT id FROM works")) { db.rollback(); return false; }
+        while (q.next()) works << q.value(0).toLongLong();
+        q.finish();
+        for (qint64 work : works) {
+            const QString e = renumberSentences(work);
+            if (!e.isEmpty()) { qCritical() << e; db.rollback(); return false; }
+        }
+        if (!db.commit()) { db.rollback(); return false; }
         return true;
     }
 
@@ -175,7 +193,7 @@ public:
         return q.next() ? q.value(0).toInt() : 1;
     }
 
-    // Próximo número fixo de frase da obra (1, 2, 3...). Não muda quando se reordena.
+    // Próximo número visível da frase na obra.
     static int nextNumber(qint64 workId) {
         QSqlQuery q;
         q.prepare("SELECT COALESCE(MAX(number),0)+1 FROM sentences WHERE work_id=:w");
@@ -184,28 +202,76 @@ public:
         return q.next() ? q.value(0).toInt() : 1;
     }
 
-    // Apaga a frase e desfaz o vínculo das palavras que foram tiradas dela
+    // Deve ser chamada dentro de uma transação. A ordem atual de position define
+    // a numeração visível. IDs internos permanecem intactos.
+    static QString renumberSentences(qint64 workId) {
+        QSqlQuery q;
+        q.prepare("SELECT id, number, position FROM sentences WHERE work_id=:w "
+                  "ORDER BY position, id");
+        q.bindValue(":w", workId);
+        if (!q.exec()) return q.lastError().text();
+        struct Entry { qint64 id, number, position; };
+        QList<Entry> rows;
+        bool changed = false;
+        while (q.next()) {
+            rows.append({q.value(0).toLongLong(), q.value(1).toLongLong(),
+                         q.value(2).toLongLong()});
+            if (rows.last().number != rows.size() || rows.last().position != rows.size())
+                changed = true;
+        }
+        q.finish();
+        // Vínculos órfãos não devem passar a apontar para outra frase.
+        q.prepare("UPDATE words SET sentence_number=NULL WHERE work_id=:w "
+                  "AND sentence_number IS NOT NULL AND NOT EXISTS "
+                  "(SELECT 1 FROM sentences s WHERE s.work_id=words.work_id "
+                  "AND s.number=words.sentence_number)");
+        q.bindValue(":w", workId);
+        if (!q.exec()) return q.lastError().text();
+        if (!changed) return {};
+
+        // Usa números negativos temporários para evitar colisões no índice UNIQUE.
+        QSqlQuery sentence, word;
+        sentence.prepare("UPDATE sentences SET number=:n, position=:p WHERE id=:id");
+        word.prepare("UPDATE words SET sentence_number=:new WHERE work_id=:w "
+                     "AND sentence_number=:old");
+        for (qsizetype i = 0; i < rows.size(); ++i) {
+            const qint64 n = i + 1;
+            word.bindValue(":new", -n);
+            word.bindValue(":w", workId);
+            word.bindValue(":old", rows[i].number);
+            if (!word.exec()) return word.lastError().text();
+            sentence.bindValue(":n", -n);
+            sentence.bindValue(":p", n);
+            sentence.bindValue(":id", rows[i].id);
+            if (!sentence.exec()) return sentence.lastError().text();
+        }
+        for (const QString &sql : QStringList{
+                "UPDATE sentences SET number=-number WHERE work_id=:w AND number<0",
+                "UPDATE words SET sentence_number=-sentence_number WHERE work_id=:w AND sentence_number<0"}) {
+            q.prepare(sql);
+            q.bindValue(":w", workId);
+            if (!q.exec()) return q.lastError().text();
+        }
+        return {};
+    }
+
+    // Apaga a frase, desvincula seu vocabulário e compacta os números restantes.
     static QString deleteSentence(qint64 id) {
         const QVariantMap s = record("sentences", id);
         if (s.isEmpty()) return {};
         QSqlDatabase db = QSqlDatabase::database();
-        db.transaction();
+        if (!db.transaction()) return db.lastError().text();
+        auto fail = [&db](const QString &e) { db.rollback(); return e; };
         QSqlQuery q;
         q.prepare("UPDATE words SET sentence_number=NULL "
                   "WHERE work_id=:w AND sentence_number=:n");
         q.bindValue(":w", s.value("work_id"));
         q.bindValue(":n", s.value("number"));
-        if (!q.exec()) {
-            const QString e = q.lastError().text();
-            db.rollback();
-            return e;
-        }
-        const QString err = deleteRow("sentences", id);
-        if (!err.isEmpty()) {
-            db.rollback();
-            return err;
-        }
-        db.commit();
+        if (!q.exec()) return fail(q.lastError().text());
+        QString err = deleteRow("sentences", id);
+        if (err.isEmpty()) err = renumberSentences(s.value("work_id").toLongLong());
+        if (!err.isEmpty()) return fail(err);
+        if (!db.commit()) return fail(db.lastError().text());
         return {};
     }
 

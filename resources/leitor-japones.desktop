@@ -1,0 +1,13 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Leitor de Japonês
+Name[ja]=日本語読書
+Comment=Aplicativo para leitura e estudo de japonês
+Exec=/usr/local/bin/leitor-japones
+Icon=/usr/local/share/icons/hicolor/32x32/apps/leitor-japones.png
+Terminal=false
+Categories=Education;Languages;
+Keywords=Japanese;Japonês;Kanji;Furigana;
+StartupNotify=true
+StartupWMClass=LeitorJapones

@@ -41,12 +41,43 @@ const QList<FieldSpec> kWordFields = {
     {"dictionary_form", "Forma de dicionário", FieldSpec::Line, false},
     {"reading", "Leitura (furigana)", FieldSpec::Line, false},
     {"word_class", "Classe de palavra", FieldSpec::Combo, false,
-     {"Substantivo", "Verbo", "Adjetivo-i", "Adjetivo-na", "Advérbio", "Pronome", "Partícula",
-      "Conjunção", "Interjeição", "Contador", "Expressão", "Outro"}},
+    {
+        "Substantivo", 
+        "Substantivo verbal (サ変名詞)",
+        "Verbo",
+        "Verbo Godan (五段動詞)",
+        "Verbo Ichidan (一段動詞)",
+        "Verbo Suru (サ変動詞)",
+        "Verbo Kuru (カ変動詞)",
+        "Adjetivo-i",
+        "Adjetivo-na",
+        "Advérbio",
+        "Pronome",
+        "Partícula",
+        "Conjunção",
+        "Interjeição",
+        "Contador",
+        "Expressão",
+        "Outro"}},
     {"word_form", "Forma (verbos e adjetivos)", FieldSpec::Combo, false,
-     {"Básica (dicionário)", "Passiva", "Causativa", "Causativa-passiva", "Potencial", "Volitiva",
-      "Imperativa", "Proibitiva", "Negativa", "Passado", "Forma て", "Condicional ば",
-      "Condicional たら", "Desiderativa (〜たい)", "Outra"}},
+    {
+        "Básica (dicionário)",
+        "Radical da forma ます",
+        "Passiva",
+        "Causativa",
+        "Causativa-passiva",
+        "Potencial",
+        "Volitiva",
+        "Imperativa",
+        "Proibitiva",
+        "Negativa",
+        "Passado",
+        "Forma て",
+        "Condicional ば",
+        "Condicional たら",
+        "Desiderativa (〜たい)",
+        "Outra"
+ }},
     {"translation_pt", "Tradução (português)", FieldSpec::Line, false},
     {"gloss_en", "Significados em inglês (Jisho)", FieldSpec::Multi, false},
     {"sentence_number", "Frase de origem", FieldSpec::Choice, false},
@@ -55,8 +86,10 @@ const QList<FieldSpec> kWordFields = {
 const QList<FieldSpec> kSentenceFields = {
     {"number", "Nº", FieldSpec::Line, false, {}, /*inForm=*/false},
     {"jp", "Frase em japonês", FieldSpec::Multi, true},
-    {"pt_literal", "Tradução literal", FieldSpec::Multi, false},
-    {"pt_natural", "Tradução natural", FieldSpec::Multi, false},
+    {"pt_literal", "Português (literal)", FieldSpec::Multi, false},
+    {"pt_natural", "Português (natural)", FieldSpec::Multi, false},
+    {"en_literal", "Inglês (literal)", FieldSpec::Multi, false},
+    {"en_natural", "Inglês (natural)", FieldSpec::Multi, false},
 };
 
 const QList<FieldSpec> kGrammarFields = {
@@ -155,6 +188,10 @@ MainWindow::MainWindow() {
     // Qualquer alteração em palavras/frases atualiza a leitura
     for (TablePage *page : {words_, sentences_, grammar_})
         connect(page, &TablePage::changed, reader_, &ReaderView::reload);
+
+    connect(sentences_, &TablePage::changed, this, [this] {
+        words_->setWork(currentWork());
+    });
 
     auto *fileMenu = menuBar()->addMenu("Arquivo");
     fileMenu->addAction("Importar obra (.readjpn)", this, &MainWindow::importWork);

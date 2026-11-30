@@ -4,7 +4,9 @@ project(LeitorJapones LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
 set(CMAKE_AUTOMOC ON)
+set(CMAKE_AUTORCC ON)
 
 # Gera a base de comandos de compilação para o Clangd
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
@@ -20,6 +22,9 @@ add_executable(leitor-japones
     src/readerview.h    src/readerview.cpp
     src/mainwindow.h    src/mainwindow.cpp
     src/workarchive.h   src/workarchive.cpp
+
+    # Recursos gráficos do Qt
+    resources/resources.qrc
 )
 
 target_link_libraries(leitor-japones PRIVATE
@@ -27,4 +32,24 @@ target_link_libraries(leitor-japones PRIVATE
     Qt6::Sql
     Qt6::Network
     LibArchive::LibArchive
+)
+
+include(GNUInstallDirs)
+
+# Instala o executável
+install(TARGETS leitor-japones
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+)
+
+# Instala o atalho do aplicativo
+install(
+    FILES resources/leitor-japones.desktop
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/applications
+)
+
+# Instala o ícone no sistema
+install(
+    FILES resources/icons/icon.png
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/32x32/apps
+    RENAME leitor-japones.png
 )

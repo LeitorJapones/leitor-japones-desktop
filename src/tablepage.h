@@ -133,7 +133,7 @@ public:
         view_->setEditTriggers(QAbstractItemView::NoEditTriggers);
         view_->setWordWrap(true);
         view_->setTextElideMode(Qt::ElideNone);
-        view_->verticalHeader()->setVisible(canReorder);  // mostra o número da frase
+        view_->verticalHeader()->hide();  // evita duplicar a coluna Nº
         view_->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
 
         if (canReorder) {  // arrastar uma linha para cima ou para baixo muda a ordem
@@ -172,6 +172,16 @@ public:
         for (const FieldSpec &f : fields_) {
             const int logical = model_->fieldIndex(f.column);
             if (logical >= 0) header->moveSection(header->visualIndex(logical), target++);
+        }
+
+        if (table_ == "sentences") {
+            const int number = model_->fieldIndex("number");
+            if (number >= 0) {
+                header->setMinimumSectionSize(60);
+                header->setSectionResizeMode(number, QHeaderView::Fixed);
+                const QFontMetrics fm(view_->font());
+                header->resizeSection(number, qMax(90, fm.horizontalAdvance("99999999") + 20));
+            }
         }
 
         // Recalcula a altura das linhas após redimensionar a tabela.
@@ -246,15 +256,25 @@ private:
         if (to > from) --to;  // a retirada deslocou tudo uma posição para cima
         ids.insert(to, moved);
 
-        QSqlDatabase::database().transaction();
+        auto db = QSqlDatabase::database();
+        if (!db.transaction()) { done(db.lastError().text()); return; }
         QSqlQuery q;
-        q.prepare(QString("UPDATE %1 SET position=:p WHERE id=:id").arg(table_));
+        q.prepare("UPDATE sentences SET position=:p WHERE id=:id AND work_id=:w");
         for (int i = 0; i < ids.size(); ++i) {
             q.bindValue(":p", i + 1);
             q.bindValue(":id", ids[i]);
-            q.exec();
+            q.bindValue(":w", work_);
+            if (!q.exec()) {
+                const QString e = q.lastError().text();
+                db.rollback(); done(e); return;
+            }
         }
-        QSqlDatabase::database().commit();
+        const QString error = Database::renumberSentences(work_);
+        if (!error.isEmpty()) { db.rollback(); done(error); return; }
+        if (!db.commit()) {
+            const QString e = db.lastError().text();
+            db.rollback(); done(e); return;
+        }
 
         refresh();
         view_->selectRow(to);
@@ -276,7 +296,7 @@ private:
         v["work_id"] = work_;
         if (table_ == "sentences") {
             v["position"] = Database::nextPosition(work_);  // ordem de leitura (muda ao arrastar)
-            v["number"] = Database::nextNumber(work_);      // número fixo da frase (1, 2, 3...)
+            v["number"] = Database::nextNumber(work_);      // número visível da frase
         }
         done(Database::insertRow(table_, v));
     }

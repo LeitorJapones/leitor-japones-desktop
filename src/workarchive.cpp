@@ -17,10 +17,10 @@
 namespace {
 const QStringList tables{"words", "sentences", "grammar"};
 const QList<QStringList> columns{{"surface","dictionary_form","reading","translation_pt","gloss_en","word_class","word_form","sentence_number"},
-    {"number","position","jp","pt_literal","pt_natural"}, {"category","pattern","explanation"}};
+    {"number","position","jp","pt_literal","pt_natural","en_literal","en_natural"}, {"category","pattern","explanation"}};
 // Colunas que são números inteiros no JSON, e colunas que pacotes antigos podem não ter
 const QSet<QString> intCols{"position","number","sentence_number"};
-const QSet<QString> optionalCols{"word_class","word_form","number","sentence_number"};
+const QSet<QString> optionalCols{"word_class","word_form","number","sentence_number","en_literal","en_natural"};
 const QStringList workCols{"title","title_translated","author"};
 using Parts = QMap<QString,QByteArray>;
 constexpr qint64 limit = 64 * 1024 * 1024;
@@ -136,5 +136,6 @@ QString WorkArchive::importWork(const QString &path,bool replace,qint64 *id) {
         for(const auto &t:tables) {QSqlQuery q; q.prepare("DELETE FROM "+t+" WHERE work_id=:w"); q.bindValue(":w",existing); if(!q.exec()) return fail(q.lastError().text());}
     } else {error=Database::insertRow("works",p.work,&newId); if(!error.isEmpty()) return fail(error);}
     for(int i=0;i<tables.size();++i) for(auto row:p.rows[i]) {row["work_id"]=newId; if(i==0 && row.value("sentence_number").toInt()<1) row["sentence_number"]=QVariant(); error=Database::insertRow(tables[i],row); if(!error.isEmpty()) return fail(error);}
+    error=Database::renumberSentences(newId); if(!error.isEmpty()) return fail(error);
     if(!db.commit()) return fail(db.lastError().text()); *id=newId; return {};
 }
