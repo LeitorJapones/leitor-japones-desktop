@@ -4,6 +4,10 @@
 #include <QFileDialog>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QPainter>
+#include <QStyleOptionHeader>
+#include <QTimer>
+#include <QFontMetrics>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSqlRecord>
@@ -17,6 +21,61 @@
 
 #include "database.h"
 #include "recorddialog.h"
+
+// Cabeçalho com quebra automática, mantendo o desenho do tema Qt.
+class WrappedHeader : public QHeaderView {
+public:
+    explicit WrappedHeader(QWidget *parent = nullptr)
+        : QHeaderView(Qt::Horizontal, parent) {
+        setDefaultAlignment(Qt::AlignCenter);
+        setMinimumSectionSize(100);
+        auto *timer = new QTimer(this);
+        timer->setSingleShot(true);
+        connect(timer, &QTimer::timeout, this, [this] { adjustHeight(); });
+        connect(this, &QHeaderView::sectionResized, this,
+                [timer](int, int, int) { timer->start(0); });
+        connect(this, &QHeaderView::geometriesChanged, this,
+                [timer] { timer->start(0); });
+        timer->start(0);
+    }
+
+protected:
+    void paintSection(QPainter *p, const QRect &rect, int logical) const override {
+        if (!rect.isValid() || !model()) return;
+        QStyleOptionHeader option;
+        initStyleOption(&option);
+        initStyleOptionForIndex(&option, logical);
+        option.rect = rect;
+        const QString text = option.text;
+        option.text.clear();
+        p->save();
+        style()->drawControl(QStyle::CE_Header, &option, p, this);
+        p->setFont(font());
+        p->setPen(option.palette.color(QPalette::ButtonText));
+        p->setClipRect(rect);
+        p->drawText(rect.adjusted(6, 4, -6, -4),
+                    Qt::AlignCenter | Qt::TextWordWrap, text);
+        p->restore();
+    }
+
+private:
+    void adjustHeight() {
+        if (!model()) return;
+        const QFontMetrics fm(font());
+        int height = fm.height() + 12;
+        for (int i = 0; i < count(); ++i) {
+            if (isSectionHidden(i)) continue;
+            const QString text = model()->headerData(i, Qt::Horizontal).toString();
+            const QRect bounds = fm.boundingRect(
+                QRect(0, 0, qMax(1, sectionSize(i) - 12), 10000),
+                Qt::AlignCenter | Qt::TextWordWrap, text);
+            height = qMax(height, bounds.height() + 12);
+        }
+        if (minimumHeight() != height || maximumHeight() != height)
+            setFixedHeight(height);
+        viewport()->update();
+    }
+};
 
 // Modelo que permite começar a arrastar uma linha. A reordenação em si é feita pela
 // TablePage (gravando a coluna "position"), então o modelo nunca remove linhas sozinho.
@@ -68,6 +127,7 @@ public:
               bool canImport = false, bool canReorder = false, QWidget *parent = nullptr)
         : QWidget(parent), table_(table), fields_(fields) {
         view_ = new RowDragView;
+        view_->setHorizontalHeader(new WrappedHeader(view_));
         view_->setSelectionBehavior(QAbstractItemView::SelectRows);
         view_->setSelectionMode(QAbstractItemView::SingleSelection);
         view_->setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -113,6 +173,13 @@ public:
             const int logical = model_->fieldIndex(f.column);
             if (logical >= 0) header->moveSection(header->visualIndex(logical), target++);
         }
+
+        // Recalcula a altura das linhas após redimensionar a tabela.
+        auto *rowResizeTimer = new QTimer(this);
+        rowResizeTimer->setSingleShot(true);
+        connect(header, &QHeaderView::sectionResized, this,
+                [rowResizeTimer](int, int, int) { rowResizeTimer->start(120); });
+        connect(rowResizeTimer, &QTimer::timeout, view_, &QTableView::resizeRowsToContents);
 
         auto *add = new QPushButton("Adicionar");
         auto *edit = new QPushButton("Editar");

@@ -16,6 +16,8 @@
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSplitter>
+#include <QSizePolicy>
+#include <QTimer>
 #include <QStatusBar>
 #include <QTabWidget>
 #include <QVBoxLayout>
@@ -37,7 +39,7 @@ const QList<FieldSpec> kWorkFields = {
 const QList<FieldSpec> kWordFields = {
     {"surface", "Palavra (como aparece no texto)", FieldSpec::Line, true},
     {"dictionary_form", "Forma de dicionário", FieldSpec::Line, false},
-    {"reading", "Leitura (hiragana)", FieldSpec::Line, false},
+    {"reading", "Leitura (furigana)", FieldSpec::Line, false},
     {"word_class", "Classe de palavra", FieldSpec::Combo, false,
      {"Substantivo", "Verbo", "Adjetivo-i", "Adjetivo-na", "Advérbio", "Pronome", "Partícula",
       "Conjunção", "Interjeição", "Contador", "Expressão", "Outro"}},
@@ -72,6 +74,9 @@ MainWindow::MainWindow() {
     // ---- painel esquerdo: obras ----
     worksList_ = new QListWidget;
     worksList_->setIconSize(QSize(48, 64));
+    worksList_->setMinimumWidth(0);
+    worksList_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Expanding);
+    worksList_->setTextElideMode(Qt::ElideRight);
     auto *newBtn = new QPushButton("Nova");
     auto *editBtn = new QPushButton("Editar");
     auto *delBtn = new QPushButton("Excluir");
@@ -81,6 +86,8 @@ MainWindow::MainWindow() {
     workBar->addWidget(delBtn);
 
     auto *left = new QWidget;
+    left->setMinimumWidth(105);
+    left->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     auto *leftLay = new QVBoxLayout(left);
     leftLay->addWidget(new QLabel("<b>Obras</b>"));
     leftLay->addWidget(worksList_);
@@ -126,7 +133,10 @@ MainWindow::MainWindow() {
     auto *split = new QSplitter;
     split->addWidget(left);
     split->addWidget(tabs_);
+    split->setStretchFactor(0, 0);
     split->setStretchFactor(1, 1);
+    split->setCollapsible(0, true);
+    split->setCollapsible(1, false);
     split->setSizes({260, 900});
     setCentralWidget(split);
 
@@ -153,6 +163,25 @@ MainWindow::MainWindow() {
     auto *exportBtn = new QPushButton("Exportar obra…");
     leftLay->addWidget(importBtn);
     leftLay->addWidget(exportBtn);
+
+    // Os rótulos completos ficam disponíveis mesmo com o painel compacto.
+    for (QPushButton *b : {newBtn, editBtn, delBtn, importBtn, exportBtn}) {
+        b->setToolTip(b->text());
+        b->setAccessibleName(b->text());
+        b->setMinimumWidth(0);
+        b->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+    }
+    auto adaptSidebar = [left, newBtn, editBtn, delBtn, importBtn, exportBtn] {
+        const bool compact = left->width() < 235;
+        newBtn->setText(compact ? "+" : "Nova");
+        editBtn->setText(compact ? "✎" : "Editar");
+        delBtn->setText(compact ? "−" : "Excluir");
+        importBtn->setText(compact ? "Importar" : "Importar obra…");
+        exportBtn->setText(compact ? "Exportar" : "Exportar obra…");
+    };
+    connect(split, &QSplitter::splitterMoved, this, adaptSidebar);
+    QTimer::singleShot(0, this, adaptSidebar);
+
     connect(importBtn, &QPushButton::clicked, this, &MainWindow::importWork);
     connect(exportBtn, &QPushButton::clicked, this, &MainWindow::exportWork);
     refreshWorks();
@@ -182,6 +211,7 @@ void MainWindow::refreshWorks(qint64 selectId) {
 
         auto *item = new QListWidgetItem(lines.join('\n'));
         item->setData(Qt::UserRole, id);
+        item->setToolTip(lines.join('\n'));
         const QString cover = q.value(4).toString();
         if (!cover.isEmpty() && QFile::exists(cover))
             item->setIcon(QIcon(QPixmap(cover).scaled(48, 64, Qt::KeepAspectRatio,

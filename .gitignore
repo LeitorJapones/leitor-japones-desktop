@@ -45,3 +45,4 @@ CMakeLists.txt.user*
 *.tmp
 *.swp
 *~
+commands.txt
