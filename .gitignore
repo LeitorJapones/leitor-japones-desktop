@@ -1,0 +1,47 @@
+# CMake e arquivos de compilação
+build/
+build-*/
+cmake-build-*/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+compile_commands.json
+CMakeUserPresets.json
+
+# Arquivos compilados
+*.o
+*.obj
+*.so
+*.a
+*.exe
+
+# Qt Creator
+*.pro.user
+*.pro.user.*
+CMakeLists.txt.user*
+.qt/
+
+# VSCode e VSCodium
+.vscode/
+
+# JetBrains
+.idea/
+
+# Bancos de dados locais
+*.db
+*.sqlite
+*.sqlite3
+*.db-wal
+*.db-shm
+*.db-journal
+
+# Variáveis de ambiente
+.env
+.env.*
+!.env.example
+
+# Arquivos temporários
+*.log
+*.tmp
+*.swp
+*~
