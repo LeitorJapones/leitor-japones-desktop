@@ -108,6 +108,8 @@ QVariantMap RecordDialog::values() const {
     QVariantMap m;
     for (const FieldSpec &f : fields_) {
         if (!f.inForm) continue;
+        // Campos desabilitados não sobrescrevem valores já cadastrados.
+        if (auto *e = editors_.value(f.column); e && !e->isEnabled()) continue;
         if (f.kind == FieldSpec::Choice) {
             const auto *c = qobject_cast<QComboBox *>(editors_.value(f.column));
             const QVariant d = c ? c->currentData() : QVariant();
@@ -162,7 +164,9 @@ void attachJisho(RecordDialog *dlg) {
     auto *nam = new QNetworkAccessManager(dlg);
 
     dlg->addExtraButton("Buscar no Jisho", [nam](RecordDialog *d) {
-        const QString dictionary = d->value("dictionary_form").trimmed();
+        const auto *dictionaryEditor = d->editor("dictionary_form");
+        const QString dictionary = dictionaryEditor && dictionaryEditor->isEnabled()
+            ? d->value("dictionary_form").trimmed() : QString();
         const QString surface = d->value("surface").trimmed();
         const QString kw = dictionary.isEmpty() ? surface : dictionary;
         if (kw.isEmpty()) return;
@@ -234,13 +238,15 @@ void attachJisho(RecordDialog *dlg) {
 void attachWordRules(RecordDialog *dlg) {
     auto *cls = qobject_cast<QComboBox *>(dlg->editor("word_class"));
     auto *form = qobject_cast<QComboBox *>(dlg->editor("word_form"));
-    if (!cls || !form) return;
+    auto *dictionary = dlg->editor("dictionary_form");
+    if (!cls || !form || !dictionary) return;
 
-    auto apply = [cls, form] {
+    auto apply = [cls, form, dictionary] {
         const QString t = cls->currentText().trimmed().toLower();
-        const bool on = t.startsWith("verbo") || t.startsWith("adjetivo");
-        form->setEnabled(on);
-        if (!on) form->setCurrentText(QString());
+        const bool verb = t.startsWith("verbo");
+        const bool adjective = t.startsWith("adjetivo");
+        dictionary->setEnabled(verb);
+        form->setEnabled(verb || adjective);
     };
     QObject::connect(cls, &QComboBox::currentTextChanged, dlg, apply);
     apply();

@@ -38,7 +38,7 @@ const QList<FieldSpec> kWorkFields = {
 
 const QList<FieldSpec> kWordFields = {
     {"surface", "Palavra (como aparece no texto)", FieldSpec::Line, true},
-    {"dictionary_form", "Forma de dicionário", FieldSpec::Line, false},
+    
     {"reading", "Leitura (furigana)", FieldSpec::Line, false},
     {"word_class", "Classe de palavra", FieldSpec::Combo, false,
     {
@@ -51,6 +51,7 @@ const QList<FieldSpec> kWordFields = {
         "Verbo Kuru (カ変動詞)",
         "Adjetivo-i",
         "Adjetivo-na",
+        "Adjetivo pré-nominal (連体詞)",
         "Advérbio",
         "Pronome",
         "Partícula",
@@ -59,6 +60,7 @@ const QList<FieldSpec> kWordFields = {
         "Contador",
         "Expressão",
         "Outro"}},
+    {"dictionary_form", "Forma de dicionário", FieldSpec::Line, false},
     {"word_form", "Forma (verbos e adjetivos)", FieldSpec::Combo, false,
     {
         "Básica (dicionário)",

@@ -21,6 +21,9 @@
 
 #include "database.h"
 #include "recorddialog.h"
+#include "sentenceimport.h"
+#include "wordimport.h"
+#include <QFileInfo>
 
 // Cabeçalho com quebra automática, mantendo o desenho do tema Qt.
 class WrappedHeader : public QHeaderView {
@@ -198,9 +201,15 @@ public:
         bar->addWidget(add);
         bar->addWidget(edit);
         bar->addWidget(del);
+        if (table_ == "words") {
+            auto *imp = new QPushButton("Importar palavras…");
+            imp->setToolTip("Importar CSV ou TSV de vocabulário");
+            connect(imp, &QPushButton::clicked, this, &TablePage::importWords);
+            bar->addWidget(imp);
+        }
         if (canImport) {
-            auto *imp = new QPushButton("Importar texto…");
-            imp->setToolTip("Arquivo .txt com uma frase por linha");
+            auto *imp = new QPushButton("Importar frases…");
+            imp->setToolTip("Importar TXT, CSV ou TSV com pré-visualização");
             connect(imp, &QPushButton::clicked, this, &TablePage::importText);
             bar->addWidget(imp);
         }
@@ -320,30 +329,54 @@ private:
                                    : Database::deleteRow(table_, id));
     }
 
-    // Cria várias frases de uma vez a partir do SEU arquivo de texto (uma por linha).
+    // Importa frases e traduções sem alterar os registros existentes.
     void importText() {
         if (work_ < 0) return;
-        const QString path = QFileDialog::getOpenFileName(this, "Importar texto", QString(),
-                                                          "Texto (*.txt)");
+        const QString path = QFileDialog::getOpenFileName(this, "Importar frases", {},
+            "Frases (*.txt *.csv *.tsv);;Texto (*.txt);;CSV (*.csv);;TSV (*.tsv)");
         if (path.isEmpty()) return;
         QFile f(path);
-        if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) return;
-        QTextStream in(&f);
-        in.setEncoding(QStringConverter::Utf8);
+        if (!f.open(QIODevice::ReadOnly)) { QMessageBox::warning(this, "Importar", f.errorString()); return; }
+        constexpr qint64 limit = 32 * 1024 * 1024;
+        if (f.size() > limit) { QMessageBox::warning(this, "Importar", "Arquivo maior que 32 MiB."); return; }
+        const QByteArray bytes = f.read(limit + 1);
+        if (f.error() != QFileDevice::NoError || bytes.size() > limit) { QMessageBox::warning(this, "Importar", "Falha de leitura ou arquivo muito grande."); return; }
+        QStringDecoder decoder(QStringDecoder::Utf8);
+        QString text = decoder(bytes);
+        if (decoder.hasError()) { QMessageBox::warning(this, "Importar", "Arquivo inválido. Salve em UTF-8."); return; }
+        if (text.startsWith(QChar(0xFEFF))) text.remove(0,1);
+        const QString ext = QFileInfo(path).suffix().toLower();
+        SentenceImport::Rows rows; bool skip = false;
+        if (!SentenceImport::preview(this, text, ext == "txt", ext == "tsv", rows, skip)) return;
+        qsizetype added=0, ignored=0;
+        const QString error = SentenceImport::save(work_, rows, skip, added, ignored);
+        if (!error.isEmpty()) { QMessageBox::warning(this, "Importar", error); return; }
+        refresh(); emit changed();
+        QMessageBox::information(this, "Importar", QString("%1 frases adicionadas. %2 ignoradas.").arg(added).arg(ignored));
+    }
 
-        QSqlDatabase::database().transaction();
-        int pos = Database::nextPosition(work_);
-        int num = Database::nextNumber(work_);
-        while (!in.atEnd()) {
-            const QString line = in.readLine().trimmed();
-            if (line.isEmpty()) continue;
-            Database::insertRow("sentences", {{"work_id", work_},
-                                              {"position", pos++},
-                                              {"number", num++},
-                                              {"jp", line}});
-        }
-        QSqlDatabase::database().commit();
-        done({});
+    void importWords() {
+        if (work_ < 0) return;
+        const QString path = QFileDialog::getOpenFileName(this, "Importar palavras", {},
+            "Vocabulário (*.csv *.tsv);;CSV (*.csv);;TSV (*.tsv)");
+        if (path.isEmpty()) return;
+        QFile f(path);
+        if (!f.open(QIODevice::ReadOnly)) { QMessageBox::warning(this, "Importar", f.errorString()); return; }
+        constexpr qint64 limit = 32 * 1024 * 1024;
+        if (f.size() > limit) { QMessageBox::warning(this, "Importar", "Arquivo maior que 32 MiB."); return; }
+        const QByteArray bytes = f.read(limit + 1);
+        if (f.error() != QFileDevice::NoError || bytes.size() > limit) { QMessageBox::warning(this, "Importar", "Falha de leitura ou arquivo muito grande."); return; }
+        QStringDecoder decoder(QStringDecoder::Utf8);
+        QString text = decoder(bytes);
+        if (decoder.hasError()) { QMessageBox::warning(this, "Importar", "Arquivo inválido. Salve em UTF-8."); return; }
+        if (text.startsWith(QChar(0xFEFF))) text.remove(0,1);
+        WordImport::Rows rows; bool skip = true;
+        if (!WordImport::preview(this, work_, text, QFileInfo(path).suffix().toLower() == "tsv", rows, skip)) return;
+        qsizetype added=0, ignored=0;
+        const QString error=WordImport::save(work_, rows, skip, added, ignored);
+        if (!error.isEmpty()) { QMessageBox::warning(this,"Importar",error); return; }
+        refresh(); emit changed();
+        QMessageBox::information(this,"Importar",QString("%1 palavras adicionadas. %2 ignoradas.").arg(added).arg(ignored));
     }
 
     QString table_;
